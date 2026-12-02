@@ -15,8 +15,6 @@ export default defineConfig({
   forbidOnly: !!process.env.CI,
   /* Retry on CI and staging to absorb Render latency */
   retries: 1,
-  /* Opt out of parallel tests on CI if necessary */
-  workers: process.env.CI ? 2 : undefined,
   /* Reporter configuration */
   reporter: [
     ['html', { outputFolder: 'playwright-report', open: 'never' }],
