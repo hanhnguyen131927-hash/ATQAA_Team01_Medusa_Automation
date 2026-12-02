@@ -1,0 +1,26 @@
+{
+  "name": "atqaa_team01_medusa_automation",
+  "version": "1.0.0",
+  "description": "| Role | Specialist Track | Primary Technical Responsibilities | Jira Assignee (Full Name & Email) | | :--- | :--- | :--- | :--- | | **Student A** | **Lead QE & Playwright Specialist** | Web UI Page Object Model (POM), E2E Checkout flows, Admin Fulfillment verification, CI/CD Pipeline orchestration. | [Phan Hồng] - [trangkhanh1206@gmail.com] | | **Student B** | **API Automation Engineer** | Postman Collections, Dynamic JS chaining, Pre-request & Test scripts, Newman CLI runner integration. | [Hieu Thuong] - [hieuthuong1976@gmail.com] | | **Student C** | **Synthetic Data & Performance Specialist** | GDPR Synthetic Test Data generation (1,000+ rows), k6 Load Engine scripts, Stress/Soak test execution. | [Hanh Nguyen] - [hanhnguyen131927@gmail.com] |",
+  "main": "index.js",
+  "directories": {
+    "doc": "docs"
+  },
+  "scripts": {},
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/trangkhanh1206-hash/ATQAA_Team01_Medusa_Automation.git"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "type": "commonjs",
+  "bugs": {
+    "url": "https://github.com/trangkhanh1206-hash/ATQAA_Team01_Medusa_Automation/issues"
+  },
+  "homepage": "https://github.com/trangkhanh1206-hash/ATQAA_Team01_Medusa_Automation#readme",
+  "devDependencies": {
+    "@playwright/test": "^1.65.1",
+    "@types/node": "^26.6.11"
+  }
+}
