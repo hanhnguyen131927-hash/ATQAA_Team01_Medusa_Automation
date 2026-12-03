@@ -76,33 +76,56 @@ export default function (data) {
       'x-publishable-api-key': PUBLISHABLE_KEY,
       'Content-Type': 'application/json',
     },
+    tags: { name: 'POST /store/carts' },
   };
 
-  // 1. Create new shopping cart (POST /store/carts)
+  // 1. Create new cart (POST /store/carts)
   const cartRes = http.post(`${BASE_URL}/carts`, JSON.stringify({}), params);
   const cartCreated = check(cartRes, {
     'cart created (200/201)': (r) => r.status === 200 || r.status === 201,
   });
 
+  if (!cartCreated) {
+    console.error(`[CREATE_CART_FAIL] status=${cartRes.status} | body=${cartRes.body}`);
+  }
+
   // 2. Add item into created cart (POST /store/carts/{id}/line-items)
   if (cartCreated && cartRes.json('cart.id') && data.variantId) {
     const cartId = cartRes.json('cart.id');
+    const qty = customer.quantity > 0 ? customer.quantity : 1;
+
     const payload = JSON.stringify({
       variant_id: data.variantId,
-      quantity: customer.quantity > 0 ? customer.quantity : 1,
+      quantity: qty,
     });
 
-    const itemRes = http.post(`${BASE_URL}/carts/${cartId}/line-items`, payload, params);
-    check(itemRes, {
-      'item added successfully (200)': (r) => r.status === 200,
+    const itemParams = {
+      headers: {
+        'x-publishable-api-key': PUBLISHABLE_KEY,
+        'Content-Type': 'application/json',
+      },
+      tags: { name: 'POST /store/carts/:id/line-items' },
+    };
+
+    const itemRes = http.post(`${BASE_URL}/carts/${cartId}/line-items`, payload, itemParams);
+
+    const itemAdded = check(itemRes, {
+      'item added successfully (200)': (r) => r.status === 200 || r.status === 201,
     });
+
+    // Print the detailed reason to the Terminal immediately when the request fails
+    if (!itemAdded) {
+      console.error(
+        `[ADD_ITEM_FAIL] status=${itemRes.status} | variant=${data.variantId} | qty=${qty} | body=${itemRes.body}`
+      );
+    }
   }
 
-  // Thời gian nghỉ ngẫu nhiên 1s - 3s
+  // Random pause time: 1-3 seconds
   sleep(Math.random() * 2 + 1);
 }
 
-// 3. Xuất báo cáo đồ thị HTML vào thư mục k6/
+// 3. Export the HTML graph report to the k6/ folder
 export function handleSummary(data) {
   return {
     'k6_performance_report.html': htmlReport(data),
