@@ -1,111 +1,183 @@
 import { Page, Locator, expect } from '@playwright/test';
-import { BasePage } from './BasePage';
 
-/**
- * Interface representing customer shipping and contact information.
- */
-export interface ShippingDetails {
+export interface ShippingAddressData {
   firstName: string;
   lastName: string;
   address: string;
   postalCode: string;
   city: string;
+  countryCode?: string;
   email: string;
   phone?: string;
 }
 
-export class CheckoutPage extends BasePage {
-  // Locators for shipping address form fields
+export class CheckoutPage {
+  readonly page: Page;
+
+  // --- Step 1: Shipping Address ---
   readonly firstNameInput: Locator;
   readonly lastNameInput: Locator;
   readonly addressInput: Locator;
   readonly postalCodeInput: Locator;
   readonly cityInput: Locator;
+  readonly countrySelect: Locator;
   readonly emailInput: Locator;
+  readonly phoneInput: Locator;
   readonly continueToDeliveryButton: Locator;
 
-  // Locators for delivery/shipping method selection
-  readonly shippingMethodRadio: Locator;
+  // --- Step 2: Delivery (Shipping Option) ---
+  readonly deliveryOptionRadios: Locator;
   readonly continueToPaymentButton: Locator;
 
-  // Locators for payment method selection and review step
-  readonly paymentMethodRadio: Locator;
+  // --- Step 3: Payment ---
+  readonly paymentOptionRadios: Locator;
   readonly continueToReviewButton: Locator;
 
-  // Locators for final order submission and confirmation details
+  // --- Step 4: Review & Place Order ---
   readonly placeOrderButton: Locator;
+
+  // --- Order confirmation page (/order/:id/confirmed) ---
   readonly orderConfirmationHeading: Locator;
-  readonly orderIdText: Locator;
+  readonly orderDisplayIdText: Locator;
 
   constructor(page: Page) {
-    super(page);
-    // Shipping address input fields
-    this.firstNameInput = page.getByTestId('shipping-first-name-input').or(page.getByLabel(/first name/i));
-    this.lastNameInput = page.getByTestId('shipping-last-name-input').or(page.getByLabel(/last name/i));
-    this.addressInput = page.getByTestId('shipping-address-input').or(page.getByLabel(/address/i).first());
-    this.postalCodeInput = page.getByTestId('shipping-postal-code-input').or(page.getByLabel(/postal code|zip/i));
-    this.cityInput = page.getByTestId('shipping-city-input').or(page.getByLabel(/city/i));
-    this.emailInput = page.getByTestId('shipping-email-input').or(page.getByLabel(/email/i));
-    this.continueToDeliveryButton = page.getByTestId('submit-address-button').or(page.getByRole('button', { name: /continue to delivery/i }));
+    this.page = page;
 
-    // Delivery option radio and next step trigger
-    this.shippingMethodRadio = page.getByTestId('delivery-option-radio').first().or(page.getByRole('radio').first());
-    this.continueToPaymentButton = page.getByTestId('submit-delivery-option-button').or(page.getByRole('button', { name: /continue to payment/i }));
+    // Step 1: Address
+    this.firstNameInput = page
+      .getByTestId('shipping-first-name-input')
+      .or(page.locator('input[name="shipping_address.first_name"]'));
+    this.lastNameInput = page
+      .getByTestId('shipping-last-name-input')
+      .or(page.locator('input[name="shipping_address.last_name"]'));
+    this.addressInput = page
+      .getByTestId('shipping-address-input')
+      .or(page.locator('input[name="shipping_address.address_1"]'));
+    this.postalCodeInput = page
+      .getByTestId('shipping-postal-code-input')
+      .or(page.locator('input[name="shipping_address.postal_code"]'));
+    this.cityInput = page
+      .getByTestId('shipping-city-input')
+      .or(page.locator('input[name="shipping_address.city"]'));
+    this.countrySelect = page
+      .getByTestId('shipping-country-select')
+      .or(page.locator('select[name="shipping_address.country_code"]'));
+    this.emailInput = page
+      .getByTestId('shipping-email-input')
+      .or(page.locator('input[name="email"]'));
+    this.phoneInput = page
+      .getByTestId('shipping-phone-input')
+      .or(page.locator('input[name="shipping_address.phone"]'));
+    this.continueToDeliveryButton = page
+      .getByTestId('submit-address-button')
+      .or(page.getByRole('button', { name: /continue to delivery/i }));
 
-    // Payment method radio and review step trigger
-    this.paymentMethodRadio = page.getByTestId('payment-method-radio').first().or(page.getByRole('radio').first());
-    this.continueToReviewButton = page.getByTestId('submit-payment-button').or(page.getByRole('button', { name: /continue to review/i }));
+    // Step 2: Delivery
+    this.deliveryOptionRadios = page
+      .getByTestId('delivery-option-radio')
+      .or(page.locator('[role="radiogroup"] [role="radio"]'));
+    this.continueToPaymentButton = page
+      .getByTestId('submit-delivery-option-button')
+      .or(page.getByRole('button', { name: /continue to payment/i }));
 
-    // Order submission button and post-checkout confirmation elements
-    this.placeOrderButton = page.getByTestId('submit-order-button').or(page.getByRole('button', { name: /place order/i }));
-    this.orderConfirmationHeading = page.getByRole('heading', { name: /thank you|order was placed/i });
-    this.orderIdText = page.getByTestId('order-id').or(page.getByTestId('order-display-id')).or(page.locator('span:has-text("order_")')).first();
+    // Step 3: Payment
+    this.paymentOptionRadios = page
+      .getByTestId('payment-container')
+      .or(page.locator('[role="radiogroup"] [role="radio"]'));
+    this.continueToReviewButton = page
+      .getByTestId('submit-payment-button')
+      .or(page.getByRole('button', { name: /continue to review/i }));
+
+    // Step 4: Review
+    this.placeOrderButton = page
+      .getByTestId('submit-order-button')
+      .or(page.getByRole('button', { name: /place order/i }));
+
+    // Confirmation page
+    this.orderConfirmationHeading = page
+      .getByTestId('order-complete-container')
+      .or(page.getByText(/your order was placed successfully/i)).first();
+
+    this.orderDisplayIdText = page
+      .getByTestId('order-id')
+      .or(page.locator('span').filter({ hasText: /^\d+$/ }).first());
   }
 
   /**
-   * Populate the customer shipping address form and proceed to the delivery step.
-   * @param details - Object containing customer name, address, city, postal code, and email.
+   * Open the Checkout page directly using the country code (default 'vn')
    */
-  async fillShippingAddress(details: ShippingDetails): Promise<void> {
-    await this.fillInput(this.firstNameInput, details.firstName);
-    await this.fillInput(this.lastNameInput, details.lastName);
-    await this.fillInput(this.addressInput, details.address);
-    await this.fillInput(this.postalCodeInput, details.postalCode);
-    await this.fillInput(this.cityInput, details.city);
-    await this.fillInput(this.emailInput, details.email);
-    await this.clickElement(this.continueToDeliveryButton);
+  async goto(countryCode = 'vn') {
+    const baseUrl = process.env.MEDUSA_STOREFRONT_URL || 'https://atqaa-medusa-storefront.vercel.app';
+    await this.page.goto(`${baseUrl}/${countryCode}/checkout?step=address`);
+    await expect(this.firstNameInput).toBeVisible({ timeout: 20000 });
   }
 
   /**
-   * Select the first available shipping/delivery method and proceed to payment.
+   * Step 1: Fill in all the shipping information and proceed to the Delivery step
    */
-  async selectShippingMethod(): Promise<void> {
-    await this.clickElement(this.shippingMethodRadio);
-    await this.clickElement(this.continueToPaymentButton);
-  }
+  async fillShippingAddress(data: ShippingAddressData) {
+    await this.firstNameInput.fill(data.firstName);
+    await this.lastNameInput.fill(data.lastName);
+    await this.addressInput.fill(data.address);
+    await this.postalCodeInput.fill(data.postalCode);
+    await this.cityInput.fill(data.city);
 
-  /**
-   * Select a payment method (if displayed) and proceed to the final order review step.
-   */
-  async selectPaymentAndReview(): Promise<void> {
-    if (await this.paymentMethodRadio.isVisible()) {
-      await this.clickElement(this.paymentMethodRadio);
+    if (data.countryCode && (await this.countrySelect.isVisible().catch(() => false))) {
+      await this.countrySelect.selectOption(data.countryCode);
     }
-    if (await this.continueToReviewButton.isVisible()) {
-      await this.clickElement(this.continueToReviewButton);
+
+    await this.emailInput.fill(data.email);
+
+    if (data.phone && (await this.phoneInput.isVisible().catch(() => false))) {
+      await this.phoneInput.fill(data.phone);
     }
+
+    await this.continueToDeliveryButton.click();
+    await expect(this.page).toHaveURL(/step=delivery/, { timeout: 15000 });
   }
 
   /**
-   * Submit the order, wait for the confirmation page to load, and extract the generated Order ID.
-   * @returns The formatted Medusa Order ID (e.g., 'order_01J...').
+   * Step 2: Select the first available shipping method and proceed to the Payment step
    */
-  async placeOrderAndCaptureId(): Promise<string> {
-    await this.clickElement(this.placeOrderButton);
-    await expect(this.orderConfirmationHeading).toBeVisible({ timeout: 30 * 1000 });
+  async selectShippingMethod(index = 0) {
+    const option = this.deliveryOptionRadios.nth(index);
+    await expect(option).toBeVisible({ timeout: 15000 });
+    await option.click();
 
-    const rawOrderText = await this.orderIdText.innerText();
-    const match = rawOrderText.match(/order_[a-zA-Z0-9]+/);
-    return match ? match[0] : rawOrderText.trim();
+    await expect(this.continueToPaymentButton).toBeEnabled({ timeout: 10000 });
+    await this.continueToPaymentButton.click();
+    await expect(this.page).toHaveURL(/step=payment/, { timeout: 15000 });
+  }
+
+  /**
+   * Step 3: Choose your payment method (Manual Payment) and proceed to the Review step
+   */
+  async selectPaymentMethod(index = 0) {
+    const paymentOption = this.paymentOptionRadios.nth(index);
+    await expect(paymentOption).toBeVisible({ timeout: 15000 });
+    await paymentOption.click();
+
+    await expect(this.continueToReviewButton).toBeEnabled({ timeout: 10000 });
+    await this.continueToReviewButton.click();
+    await expect(this.page).toHaveURL(/step=review/, { timeout: 15000 });
+  }
+
+  /**
+   * Step 4: Confirm your order and wait for the Order Confirmed page
+   */
+  async placeOrder() {
+    await expect(this.placeOrderButton).toBeEnabled({ timeout: 15000 });
+    await this.placeOrderButton.click();
+
+    await expect(this.page).toHaveURL(/\/order\/order_.*\/confirmed/, { timeout: 25000 });
+    await expect(this.orderConfirmationHeading).toBeVisible({ timeout: 15000 });
+  }
+
+  /**
+   * Extract the `orderId` from the confirmation page URL for cross-referencing with the Admin team if needed
+   */
+  getConfirmedOrderId(): string {
+    const match = this.page.url().match(/\/order\/(order_[A-Za-z0-9]+)\/confirmed/);
+    return match ? match[1] : '';
   }
 }

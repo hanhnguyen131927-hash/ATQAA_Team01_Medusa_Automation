@@ -1,61 +1,43 @@
-import { test, expect } from '@playwright/test';
-import * as fs from 'fs';
-import * as path from 'path';
-import { ProductPage } from '../pages/ProductPage';
-import { CartPage } from '../pages/CartPage';
-import { CheckoutPage, ShippingDetails } from '../pages/CheckoutPage';
+import { test, expect } from '../fixtures/checkout.fixture';
 
-test.describe('Storefront End-to-End Checkout Suite', () => {
-  // Test data for target product, variants, and customer shipping details
-  const targetProduct = {
-    name: 'Classic T-Shirt', 
-    size: 'M',              
-    color: 'Black',         
-  };
+test.describe('Storefront Checkout E2E Flow (Fixture-Driven)', () => {
+  test('TC-SF-01: Guest successfully completes 4-step order (Guest Checkout)', async ({
+    checkoutPage,
+    seededCart,
+  }) => {
+    // 1. Enter delivery address information
+    await checkoutPage.fillShippingAddress({
+      firstName: 'An',
+      lastName: 'Nguyen',
+      address: '69/68 Dang Thuy Tram, Binh Thanh',
+      postalCode: '70000',
+      city: 'Ho Chi Minh',
+      countryCode: seededCart.countryCode,
+      email: `guest.checkout.${Date.now()}@testmail.io`,
+      phone: '0901234567',
+    });
 
-  const customerData: ShippingDetails = {
-    firstName: 'Hong',
-    lastName: 'Phan',
-    address: '123 Nguyen Hue Street',
-    postalCode: '70000',
-    city: 'Ho Chi Minh City',
-    email: `e2e.customer.${Date.now()}@testmail.com`,
-  };
+    // 2. Choose a delivery option
+    await checkoutPage.selectShippingMethod(0);
 
-  test('Complete guest checkout journey and capture generated Order ID', async ({ page }) => {
-    const productPage = new ProductPage(page);
-    const cartPage = new CartPage(page);
-    const checkoutPage = new CheckoutPage(page);
+    // 3. Choose a payment method from the system
+    await checkoutPage.selectPaymentMethod(0);
 
-    // 1. Browse the product catalog and 2. Select the desired product
-    await productPage.openProductFromStore(targetProduct.name);
+    // 4. Place your order and confirm it to be redirected to the Order Confirmed page
+    await checkoutPage.placeOrder();
 
-    // 3. Select the desired size and color variants
-    await productPage.selectVariantOption(targetProduct.size);
-    await productPage.selectVariantOption(targetProduct.color);
+    const createdOrderId = checkoutPage.getConfirmedOrderId();
+    expect(createdOrderId).toMatch(/^order_[A-Za-z0-9]+$/);
+  });
 
-    // 4. Add the configured product to the cart
-    await productPage.addItemToCart();
+  test('TC-SF-02: Prevent progress to the Delivery step when required fields are left blank', async ({
+    checkoutPage,
+  }) => {
+    // Click continue even if you haven't filled in your full name, address, and email address
+    await checkoutPage.continueToDeliveryButton.click();
 
-    // 5. Open the cart and complete the checkout flow
-    await cartPage.openCart();
-    await cartPage.proceedToCheckout();
-
-    await checkoutPage.fillShippingAddress(customerData);
-    await checkoutPage.selectShippingMethod();
-    await checkoutPage.selectPaymentAndReview();
-
-    // Submit the order and verify the confirmation heading and Order ID
-    const capturedOrderId = await checkoutPage.placeOrderAndCaptureId();
-    await expect(page.getByRole('heading', { name: /thank you|order was placed/i })).toBeVisible();
-    expect(capturedOrderId).toBeTruthy();
-
-    // Save the generated Order ID and customer email to a temporary JSON file for Admin verification (Task 6.1.4)
-    const stateDir = path.join(__dirname, '../.auth');
-    fs.mkdirSync(stateDir, { recursive: true });
-    fs.writeFileSync(
-      path.join(stateDir, 'order-state.json'),
-      JSON.stringify({ orderId: capturedOrderId, email: customerData.email }, null, 2)
-    );
+    // The URL must remain unchanged at the address step; it cannot jump to step=delivery
+    await expect(checkoutPage.page).toHaveURL(/step=address/);
+    await expect(checkoutPage.firstNameInput).toBeFocused();
   });
 });
