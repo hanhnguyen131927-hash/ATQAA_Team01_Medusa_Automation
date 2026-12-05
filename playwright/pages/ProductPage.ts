@@ -8,6 +8,8 @@ export class ProductPage extends BasePage {
   readonly variantSelector: Locator;
   readonly addToCartButton: Locator;
   readonly optionGroups: Locator;
+  readonly outOfStockButton: Locator;
+  readonly optionButtons: Locator;
 
   constructor(page: Page) {
     super(page);
@@ -15,10 +17,14 @@ export class ProductPage extends BasePage {
     this.productGrid = page.locator('ul[data-testid="products-list"]').or(page.getByRole('list'));
     // Locate the first product card wrapper in the grid
     this.firstProductCard = page.getByTestId('product-wrapper').first();
-    // Locate the 'Add to cart' action button on the product detail page
-    this.addToCartButton = page.getByRole('button', { name: /add to cart/i });
-    // Locate all variant option groups (e.g., Size, Color)
+    // Locate the 'Add to cart' action button on the product detail page. Use stable testId instead of dynamically changing text ("Out of stock" / "Select variant" / "Add to cart")
+    this.addToCartButton = page.getByTestId('add-product-button')
+    // Define all product variant groups (e.g., Size, Color) to automatically select when needed
     this.optionGroups = page.getByTestId('product-options');
+    // Locate the list of buttons for selecting product categories (e.g., Size S, M, L, or Color)
+    this.optionButtons = page.locator('[data-testid="option-button"]');
+    // Locate the out-of-stock button (Medusa Storefront automatically changes the text on the purchase button to "Out of stock")
+    this.outOfStockButton = page.getByTestId('add-product-button').filter({ hasText: /out of stock/i }).or(page.getByRole('button', { name: /out of stock/i })).first();
   }
 
   /**
@@ -59,23 +65,140 @@ export class ProductPage extends BasePage {
   }
 
   /**
-   * Add the current product to the cart.
-   * Automatically selects the first available option in each variant group if required.
-   */
-  async addItemToCart(): Promise<void> {
-      // If 'Add to cart' is disabled, iterate through all option groups to select default variants
-    if (await this.addToCartButton.isDisabled()) {
+  * Add the current product to the cart from the product details page (PDP).
+  *
+  * - If passed `options`: Select the exact specified variations.
+  * - If not passed `options`: Automatically browse to the first available variation combination.
+  * 
+  * Procedure:
+  * 1. Wait for the main action button to appear on the interface.
+  * 2. If the button is disabled (because the product requires a variant selection), automatically select the first available option in each group (Size, Color...).
+  * 3. Confirm the button is activated and displays the correct "Add to cart" label before clicking.
+  * 4. Wait for the cart icon in the Header to update to show that the product is present.
+  *
+  * @param {Record<string, string>} [options] Object containing the group name and the value to select (e.g., `{ Size: 'M', Color: 'White' }`).
+  * @returns {Promise<void>} Promise completes after the product is successfully added to the cart.
+  * @throws {Error} Throws an error if the specified variation is out of stock or all products are out of stock.
+  */
+  async addItemToCart(options?: Record<string, string>): Promise<void> {
+    await this.addToCartButton.waitFor({ state: 'visible' });
+
+        if (options && Object.keys(options).length > 0) {
+      // Case 1: The user specifically specifies the variant they want to purchase
+      await this.selectSpecificOptions(options);
+
+      // If the button is disabled, start searching for the first variant combination in the row
+      if (await this.addToCartButton.isDisabled()) {
+        throw new Error(`The specified variant (${JSON.stringify(options)}) is currently out of stock or invalid`);
+      }
+    } else if (await this.addToCartButton.isDisabled()) {
+      // Case 2: No parameters passed -> Automatically find the first remaining combination in the row
       const groupCount = await this.optionGroups.count();
+      const foundInStock = await this.selectFirstAvailableVariant(0, groupCount);
+
+      if (!foundInStock) {
+        throw new Error('No variants of this product were found in stock.');
+      }
+    }
+
+    // At this point, the button is definitely enabled and displays "Add to cart"
+    await this.addToCartButton.click();
+    await this.header.waitForCartNotEmpty();
+  }
+
+  /**
+  * Opens the details page of a specific product directly via the handle
+  * @param handle Product slug/handle (e.g., 'classic-t-shirt')
+  * @param countryCode Country code on Storefront (default is 'vn')
+  */
+  async gotoProduct(handle: string, countryCode = 'vn'): Promise<void> {
+    const baseUrl = (
+      process.env.MEDUSA_STOREFRONT_URL || 'https://atqaa-medusa-storefront.vercel.app').replace(/\/$/, '');
+
+    await this.page.goto(`${baseUrl}/${countryCode}/products/${handle}`, {
+      waitUntil: 'domcontentloaded',
+    });
+  }
+
+  /**
+   * Select a product variant category by display name (e.g., 'M', 'Black')
+   * @param optionValue The value of the category to be selected
+   */
+  async selectOption(optionValue: string): Promise<void> {
+    // Find the option button that exactly matches the category name (case-insensitive)
+    const optionBtn = this.optionButtons
+      .filter({ hasText: new RegExp(`^${optionValue}$`, 'i') })
+      .first();
+
+    await optionBtn.waitFor({ state: 'visible', timeout: 15000 });
+    await optionBtn.click();
+  }
+
+  /**
+   * Select variant options based on the key-value pair passed in
+   *
+   * @param {Record<string, string>} options List of options to click (e.g., `{ Size: 'L', Color: 'Black' }`))
+   * @returns {Promise<void>}
+   */
+  private async selectSpecificOptions(options: Record<string, string>): Promise<void> {
+    const groupCount = await this.optionGroups.count();
+
+    for (const [groupName, optionValue] of Object.entries(options)) {
+      let targetGroup: Locator | null = null;
+
+      // Find the correct option group that contains a title matching the groupName (e.g., "Select Size" contains "Size")
       for (let i = 0; i < groupCount; i++) {
-        const firstOption = this.optionGroups.nth(i).getByRole('button', { disabled: false }).first();
-        if (await firstOption.isVisible()) {
-          await firstOption.click();
+        const group = this.optionGroups.nth(i);
+        const groupText = await group.innerText();
+        if (groupText.toLowerCase().includes(groupName.toLowerCase())) {
+          targetGroup = group;
+          break;
+        }
+      }
+
+      // Prioritize searching for the button within the corresponding group; if not found, search across all groups
+      const searchScope = targetGroup ?? this.optionGroups;
+      const optionButton = searchScope
+        .getByRole('button', { name: new RegExp(`^${optionValue}$`, 'i') })
+        .first();
+
+      await optionButton.waitFor({ state: 'visible' });
+      await optionButton.click();
+    }
+  }
+
+/**
+* This recursive function iterates through each option group (Size -> Color...) to find available combinations.
+*
+* @param {number} groupIndex The index of the current option group (starting from 0).
+* @param {number} totalGroups The total number of option groups for the product.
+* @returns {Promise<boolean>} Returns true if a combination is found that enables the Add to cart button.
+*/
+private async selectFirstAvailableVariant(groupIndex: number, totalGroups: number): Promise<boolean> {
+    // Stopping condition: At least one option has been selected in all groups -> check the purchase button
+    if (groupIndex === totalGroups) {
+      return await this.addToCartButton.isEnabled();
+    }
+
+    // Get a list of option buttons that are not disabled in the current group
+    const options = this.optionGroups
+      .nth(groupIndex)
+      .getByRole('button', { disabled: false });
+    const optionCount = await options.count();
+
+    for (let i = 0; i < optionCount; i++) {
+      const option = options.nth(i);
+      if (await option.isVisible()) {
+        await option.click();
+
+        // Recursively move to the next group (for example, having selected Size S, now try the Colors one by one)
+        const isAvailable = await this.selectFirstAvailableVariant(groupIndex + 1, totalGroups);
+        if (isAvailable) {
+          return true;
         }
       }
     }
 
-    // Ensure the button is visible and enabled, then click to add the item
-    await this.addToCartButton.waitFor({ state: 'visible' });
-    await this.addToCartButton.click();
+    return false;
   }
 }
