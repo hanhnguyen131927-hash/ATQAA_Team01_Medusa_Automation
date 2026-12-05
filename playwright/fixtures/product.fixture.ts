@@ -26,6 +26,36 @@ type WorkerFixtures = {
 };
 
 /**
+ * Helper phân loại một biến thể vào nhóm tương ứng (còn hàng, hết hàng, không quản lý kho).
+ */
+function classifyVariant(result: ProductCatalogData, product: any, variant: any): void {
+  const qty = variant.inventory_quantity ?? 0;
+
+  // 1. Find the variant that is in stock
+  if (!result.inStockProduct && (!variant.manage_inventory || qty > 0)) {
+    result.inStockProduct = product;
+    result.inStockVariant = variant;
+  }
+
+  // 2. Find out out-of-stock variants
+  if (
+    !result.outOfStockProduct &&
+    variant.manage_inventory === true &&
+    variant.allow_backorder === false &&
+    qty <= 0
+  ) {
+    result.outOfStockProduct = product;
+    result.outOfStockVariant = variant;
+  }
+
+  // 3. Find the variant that does not manage inventory
+  if (!result.unmanagedProduct && variant.manage_inventory === false) {
+    result.unmanagedProduct = product;
+    result.unmanagedVariant = variant;
+  }
+}
+
+/**
  * Helper: Call the Medusa Store API to categorize product data for testing purposes.
  * This function runs only once for each worker.
  */
@@ -66,30 +96,7 @@ async function fetchCategorizedProducts(): Promise<ProductCatalogData> {
 
     for (const product of products || []) {
       for (const variant of product.variants || []) {
-        const qty = variant.inventory_quantity ?? 0;
-
-        // Find the variant that is in stock
-        if (!result.inStockProduct && (!variant.manage_inventory || qty > 0)) {
-          result.inStockProduct = product;
-          result.inStockVariant = variant;
-        }
-
-        // Find out out-of-stock variants
-        if (
-          !result.outOfStockProduct &&
-          variant.manage_inventory === true &&
-          variant.allow_backorder === false &&
-          qty <= 0
-        ) {
-          result.outOfStockProduct = product;
-          result.outOfStockVariant = variant;
-        }
-
-        // Find the variant that does not manage inventory
-        if (!result.unmanagedProduct && variant.manage_inventory === false) {
-          result.unmanagedProduct = product;
-          result.unmanagedVariant = variant;
-        }
+        classifyVariant(result, product, variant);
       }
     }
 

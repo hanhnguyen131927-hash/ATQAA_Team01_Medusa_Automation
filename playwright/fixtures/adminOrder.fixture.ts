@@ -41,6 +41,50 @@ type WorkerFixtures = {
 };
 
 /**
+ * Helper xử lý hủy toàn bộ vận đơn (Fulfillment) và hủy một đơn hàng cụ thể.
+ */
+async function cancelSingleOrder(
+  apiContext: APIRequestContext,
+  orderId: string,
+  adminHeaders: Record<string, string>
+): Promise<void> {
+  try {
+    // 1. Lấy chi tiết đơn hàng kèm danh sách fulfillments
+    const orderRes = await apiContext.get(
+      `${BACKEND_URL}/admin/orders/${orderId}?fields=*fulfillments`,
+      { headers: adminHeaders }
+    );
+
+    if (orderRes.ok()) {
+      const { order } = await orderRes.json();
+
+      // 2. Hủy đồng thời tất cả các vận đơn chưa bị hủy (không dùng await trong vòng lặp)
+      const activeFulfillments = (order?.fulfillments || []).filter(
+        (f: any) => !f.canceled_at
+      );
+      await Promise.all(
+        activeFulfillments.map((f: any) =>
+          apiContext
+            .post(`${BACKEND_URL}/admin/orders/${orderId}/fulfillments/${f.id}/cancel`, {
+              headers: adminHeaders,
+            })
+            .catch(() => {})
+        )
+      );
+    }
+
+    // 3. Gọi API hủy đơn hàng chính thức sau khi đã giải phóng vận đơn
+    await apiContext
+      .post(`${BACKEND_URL}/admin/orders/${orderId}/cancel`, {
+        headers: adminHeaders,
+      })
+      .catch(() => {});
+  } catch {
+    // Đảm bảo Teardown không bao giờ làm hỏng kết quả của test case chính
+  }
+}
+
+/**
  * Shared Helper: Call the Medusa v2 Admin API to cancel all fulfillment (if any) and cancel the order (teardown).
  * This helps to fully recover inventory for all orders already packaged/shipped during the testing process.
  */
@@ -58,45 +102,12 @@ export async function cancelOrdersViaApi(
     'Content-Type': 'application/json',
   };
 
-  for (const orderId of orderIds) {
-    if (!orderId) continue;
-
-    try {
-      // 1. Lấy thông tin chi tiết đơn hàng kèm danh sách fulfillments
-      const orderRes = await apiContext.get(
-        `${BACKEND_URL}/admin/orders/${orderId}?fields=*fulfillments`,
-        { headers: adminHeaders }
-      );
-
-      if (orderRes.ok()) {
-        const { order } = await orderRes.json();
-
-        // 2. Nếu đơn hàng có vận đơn chưa bị hủy, tiến hành hủy từng vận đơn trước
-        for (const fulfillment of order?.fulfillments || []) {
-          if (!fulfillment.canceled_at) {
-            await apiContext
-              .post(`${BACKEND_URL}/admin/orders/${orderId}/fulfillments/${fulfillment.id}/cancel`, {
-                headers: adminHeaders,
-              })
-              .catch(() => {
-                // Bỏ qua nếu vận đơn ở trạng thái không thể hủy (ví dụ đã giao hoàn tất)
-              });
-          }
-        }
-      }
-
-      // 3. Sau khi đã dọn dẹp vận đơn, gọi API hủy đơn hàng chính thức
-      await apiContext
-        .post(`${BACKEND_URL}/admin/orders/${orderId}/cancel`, {
-          headers: adminHeaders,
-        })
-        .catch(() => {
-          // Bỏ qua nếu đơn hàng đã bị hủy từ trước
-        });
-    } catch {
-      // Đảm bảo quá trình dọn dẹp không bao giờ làm sập kết quả của test case chính
-    }
-  }
+  // Chạy song song việc dọn dẹp cho tất cả các đơn hàng trong danh sách
+  await Promise.all(
+    orderIds
+      .filter((id) => Boolean(id))
+      .map((orderId) => cancelSingleOrder(apiContext, orderId, adminHeaders))
+  );
 }
 
 /**
